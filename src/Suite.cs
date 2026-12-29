@@ -7,6 +7,22 @@ static partial class Suite {
     static void Assert(bool b,string message){if(!b)throw new Exception("FAIL "+message);}
     static void Bad(Action fn){try{fn();}catch{return;}throw new Exception("expected rejection");}
     public static void Check(TextWriter f,string[] args){
+        foreach(var (origin,extent) in new[]{(0,3840),(0,1080),(0,5120),(0,1440),(-5120,8000),(-1440,3240)}){
+            for(int px=origin;px<origin+extent;px++){
+                int normalized=Native.AbsoluteAxis(px,origin,extent);
+                Assert(normalized>=0&&normalized<65536&&origin+(long)normalized*extent/65536==px,"coordinate round trip");
+            }
+            Assert(Native.AbsoluteAxis(origin-1,origin,extent)<0&&Native.AbsoluteAxis(origin+extent,origin,extent)<0,"bounds");
+        }
+        f.WriteLine("PASS 32:9 absolute input mapping, including negative virtual desktop origins");
+        var culture=System.Globalization.CultureInfo.CurrentUICulture;
+        try{
+            foreach(var (name,expected) in new[]{("ko-KR",0),("en-US",1),("ja-JP",2),("zh-TW",3),("fr-FR",1)}){
+                System.Globalization.CultureInfo.CurrentUICulture=new(name);
+                Assert(L.Resolve(L.SystemIndex)==expected&&L.Resolve(2)==2,"UI language "+name);
+            }
+        }finally{System.Globalization.CultureInfo.CurrentUICulture=culture;}
+        f.WriteLine("PASS system language detection, fallback, manual override");
         foreach(var ix in Enumerable.Range(0,4)){
             L.Current=ix;
             foreach(int n in new[]{0,1,180,1000,90000,3701000,86400000})Assert(Data.Time(Data.Fmt(n))==n,"unit "+ix);
@@ -69,7 +85,7 @@ static partial class Suite {
         var hit=new Hit(true,1,default,new(0,0,200,180),new(15,10,175,155),"");
         for(int i=0;i<100000;i++){var pt=hit.Pick();Assert(hit.Click.Contains(pt)&&!hit.Avoid.Contains(pt),"excluded");}
         f.WriteLine("PASS blank, duplicate, 100000 exclusion samples");
-        var sizes=new (int w,int h)[]{(640,360),(960,540),(1280,720),(1366,768),(1920,1080),(2560,1440),(3840,2160),(2560,1080),(1024,768),(1280,1024),(1440,900),(800,1280),(720,1560),(1080,2400)};
+        var sizes=new (int w,int h)[]{(640,360),(960,540),(1280,720),(1366,768),(1920,1080),(2560,1440),(3840,2160),(2560,1080),(1024,768),(1280,1024),(1440,900),(800,1280),(720,1560),(1080,2400),(3840,1080),(5120,1440)};
         foreach(var z in sizes){
             double k=Math.Min(z.w/640d,z.h/360d);
             var v=new R(0,0,(int)Math.Round(640*k),(int)Math.Round(360*k));v.X=(z.w-v.Width)/2;v.Y=(z.h-v.Height)/2;
@@ -81,6 +97,50 @@ static partial class Suite {
             Assert(r.Ok,z.ToString());
             var trueButton=s.Anchor.Pixels(v.Width,v.Height);trueButton.X+=v.X;trueButton.Y+=v.Y;
             for(int i=0;i<10000;i++)Assert(trueButton.Contains(r.Pick()),"outside button "+z);
+            if(z.w*9==z.h*32){
+                foreach(var fraction in new[]{0.025,0.5,0.975}){
+                    using var native=new Mat(z.h,z.w,MatType.CV_8UC1,Scalar.All(32));
+                    var src=s.Anchor.Pixels(g.Width,g.Height);
+                    var actual=new R((int)((z.w-src.Width)*fraction),z.h-124,src.Width,src.Height);
+                    using var tile=new Mat(g,src);using var dest=new Mat(native,actual);tile.CopyTo(dest);
+                    var full=new R(0,0,z.w,z.h);
+                    var wideHit=temp.Find(native,full,true);
+                    Assert(wideHit.Ok&&Native.Inside(actual,wideHit.Click),"32:9 edge "+fraction+" "+wideHit.Reason);
+                    for(int i=0;i<10000;i++)Assert(actual.Contains(wideHit.Pick()),"ultrawide click");
+                    f.WriteLine($"PASS full 32:9 {z.w}x{z.h} at {actual.X} score {wideHit.Score:F3}");
+                }
+            }
+        }
+        foreach(bool second in new[]{false,true}){
+            var sample=Demo.Example(2048,576);
+            using var desktop=new Mat(1800,2880,MatType.CV_8UC1,Scalar.All(50));
+            using var window=new Mat(desktop,new R(112,205,2048,576));
+            using var color=Demo.Picture(2048,576,second);
+            using var gray=Photo.Gray(color);gray.CopyTo(window);
+            using var demo=new Template(sample.Scenes[second?1:0]);
+            var screenHit=demo.Find(desktop,new(0,0,2880,1800),true);
+            Assert(screenHit.Ok&&Native.Inside(new R(112+1024-84,205+288-40,168,80),screenHit.Click),"monitor scene");
+        }
+        f.WriteLine("PASS two 32:9 practice scenes inside a larger synthetic desktop");
+        foreach(var (width,height) in new[]{(3840,1080),(5120,1440)}){
+            var profile=Demo.Example(width,height);
+            profile.Scan=90000;profile.Countdown=0;
+            profile.Scenes[0].Count=2;profile.MaxTotal=3;
+            var recorded=new History();
+            var button=Demo.Button(width,height);
+            using var first=Demo.Picture(width,height);
+            using var second=Demo.Picture(width,height,true);
+            var virtualScreen=new R(-width,0,width,height);
+            var geometry=new Geometry(virtualScreen,virtualScreen,virtualScreen,new(0,0,width,height),1);
+            using var limit=new CancellationTokenSource(12000);
+            var runner=new Runner(new Target(0,0,0,"Test",1),profile,RunKind.Preview,recorded,_=>{},limit.Token,
+                (_,_,point)=>Assert(button.Contains(point),"preview point")){
+                PreviewSource=()=>new Frame((recorded.Total<2?first:second).Clone(),geometry,Environment.TickCount64)
+            };
+            try{runner.Run();}catch(InvalidOperationException e)when(e.Message==L.S("총 클릭 한도 도달")){}
+            var clicks=recorded.Clicks.ToArray();
+            Assert(clicks.Length==3&&clicks[1]-clicks[0]>=180&&clicks[2]-clicks[1]>=100&&recorded.Runs.Count==2,"linked preview");
+            f.WriteLine($"PASS synthetic preview {width}x{height}, 90s scan, 2 + 1 actions after {clicks[1]-clicks[0]}ms and {clicks[2]-clicks[1]}ms");
         }
         foreach(int count in new[]{1,10,30}){
             var watch=Stopwatch.StartNew();
@@ -98,13 +158,32 @@ static partial class Suite {
 partial class Editor {
     internal static int CheckUI(Application app){
         Directory.CreateDirectory("QA");Data.Folder=Path.GetFullPath("QA/test-profile");
+        L.Save(L.SystemIndex);L.Load();
+        if(L.Preference!=L.SystemIndex||L.Current!=L.Resolve(L.SystemIndex))throw new Exception("system selection");
         var editor=new Editor();int code=1;
         var log=Path.Combine("QA","editor.txt");File.WriteAllText(log,"");
         void Note(string txt)=>File.AppendAllText(log,txt+"\n");
         editor.ContentRendered+=async (s,e)=>{
             try{
                 await Task.Delay(150);
-                editor.Targets.SelectedIndex=-1;
+                if(editor.Target is not {FullScreen:true} display)throw new Exception("default monitor");
+                editor.Targets.IsDropDownOpen=true;
+                await Task.Delay(100);
+                editor.Targets.IsDropDownOpen=false;
+                if(editor.Target!=display)throw new Exception("monitor changed on refresh");
+                editor.Languages.SelectedIndex=2;
+                if(L.Current!=2)throw new Exception("manual language");
+                editor.Languages.SelectedIndex=L.SystemIndex;
+                if(L.Current!=L.Resolve(L.SystemIndex)||L.Preference!=L.SystemIndex)throw new Exception("language restore");
+                Note("PASS display refresh and language switching");
+                editor.HighlightTarget();await Task.Delay(300);
+                if(editor.outline==null||editor.outline.IsActive)throw new Exception("overlay focus");
+                var border=Native.Measure(display,new Profile());
+                var overlay=Native.Get(new System.Windows.Interop.WindowInteropHelper(editor.outline).Handle,true)!;
+                var rendered=Native.Measure(overlay,new Profile()).Client;
+                if(rendered!=ScreenBounds(border))throw new Exception("outline "+rendered);
+                editor.HideOutline();
+                Note($"PASS display highlight {rendered.Width}x{rendered.Height}");
                 var p=Demo.Example(640,360);
                 editor.Replace(p);editor.Scenes.SelectedIndex=1;
                 await editor.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
@@ -130,21 +209,54 @@ partial class Editor {
                         count++;
                     }
                     if(count!=6||editor.Targets.ActualWidth<70)throw new Exception("toolbar layout");
+                    var language=Children(editor.Languages).OfType<System.Windows.Controls.StackPanel>().First();
+                    var offset=language.TranslatePoint(new System.Windows.Point(),editor.Languages);
+                    if(Math.Abs(2*offset.X+language.ActualWidth-editor.Languages.ActualWidth)>1.1||
+                       Math.Abs(2*offset.Y+language.ActualHeight-editor.Languages.ActualHeight)>1.1||
+                       Math.Abs(offset.X-11)>1)throw new Exception("language padding "+offset);
+                    if(editor.InfoButton.ActualWidth!=editor.InfoButton.ActualHeight)throw new Exception("info square");
                     Note($"PASS {L.Codes[L.Current]} {editor.ActualWidth} header x{count} centered 30 DIP");
+                }
+                void InspectControls(){
+                    editor.UpdateLayout();
+                    int count=0;
+                    void Inspect(DependencyObject obj){
+                        if(obj is UIElement { IsVisible:false })return;
+                        if(obj is System.Windows.Controls.Button button&&button.ActualWidth>0){
+                            var b=(System.Windows.Controls.Border)VisualTreeHelper.GetChild(button,0);
+                            var c=(FrameworkElement)b.Child;
+                            var o=c.TranslatePoint(new System.Windows.Point(),button);
+                            if(Math.Abs(2*o.X+c.ActualWidth-button.ActualWidth)>1.1||Math.Abs(2*o.Y+c.ActualHeight-button.ActualHeight)>1.1||
+                               c.DesiredSize.Width>button.ActualWidth-1||c.DesiredSize.Height>button.ActualHeight-1)
+                                throw new Exception("alignment "+button.Content+" "+o);
+                            if(button.Content is string label){
+                                var test=new System.Windows.Controls.TextBlock{Text=label,FontFamily=button.FontFamily,FontSize=button.FontSize,FontWeight=button.FontWeight};
+                                test.Measure(new System.Windows.Size(double.PositiveInfinity,double.PositiveInfinity));
+                                if(test.DesiredSize.Width>c.ActualWidth+3)throw new Exception("Overflow "+label+" "+test.DesiredSize.Width+"/"+c.ActualWidth);
+                            }
+                            count++;
+                        }
+                        for(int i=0;i<VisualTreeHelper.GetChildrenCount(obj);i++)Inspect(VisualTreeHelper.GetChild(obj,i));
+                    }
+                    Inspect(editor.Backdrop);
+                    Note($"PASS layout {L.Codes[L.Current]} {editor.ActualWidth} tab={editor.tab} buttons={count}");
                 }
                 var initialWidth=editor.Width;var initialHeight=editor.Height;
                 foreach(var index in new[]{1,2,3,0}){
                     editor.SwitchLanguage(index);
                     editor.Replace(Demo.Example(640,360));editor.Scenes.SelectedIndex=1;
                     await Task.Delay(100);editor.Fit(editor,new());editor.TestPoints();
-                    editor.UpdateLayout();VerifyButtons();
+                    editor.UpdateLayout();VerifyButtons();InspectControls();
                     Snap("editor-"+L.Codes[index]);
                     editor.AboutClick(editor,new());await Task.Delay(75);
                     if(!Equals(editor.ShowNotices.Content,L.S("라이선스 및 고지문 보기")))throw new Exception("stale translation");
-                    Snap("about-"+L.Codes[index]);
+                    InspectControls();Snap("about-"+L.Codes[index]);
                     editor.CloseAbout(editor,new());
                     editor.Width=910;editor.Height=590;await Task.Delay(110);editor.UpdateLayout();VerifyButtons();
-                    Snap("small-"+L.Codes[index]);
+                    InspectControls();Snap("small-"+L.Codes[index]);
+                    editor.Tab(editor.MoreTab,new());InspectControls();
+                    editor.Tab(editor.GlobalTab,new());InspectControls();
+                    editor.Tab(editor.SceneTab,new());
                     editor.Width=initialWidth;editor.Height=initialHeight;await Task.Delay(90);
                 }
                 editor.Fit(editor,new());await Task.Delay(150);editor.TestPoints();Snap("editor");

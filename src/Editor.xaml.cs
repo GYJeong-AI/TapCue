@@ -36,12 +36,21 @@ partial class Editor:System.Windows.Window {
     readonly string[] colors=["#65D8FF","#FFC172","#7AE5B3","#FF7798","#C2A6FF"];
     public Editor(){
         InitializeComponent();
-        L.Apply(this);Languages.ItemsSource=L.Names;Languages.SelectedIndex=L.Current;
+        L.Apply(this);FillLanguages(L.Preference);
         BuildAbout();
         var area=SystemParameters.WorkArea;
         Width=Math.Min(Width,area.Width-10);Height=Math.Min(Height,area.Height-10);
         if(area.Width<MinWidth||area.Height<MinHeight)WindowState=WindowState.Maximized;
-        SizeChanged+=(_,_)=>{LeftCol.Width=new(ActualWidth<1100?186:224);RightCol.Width=new(ActualWidth<1100?292:321);};
+        SizeChanged+=(_,_)=>{
+            bool compact=ActualWidth<1100;
+            LeftCol.Width=new(compact?186:224);
+            RightCol.Width=new(compact?292:321);
+            foreach(var b in Tools.Children.OfType<Button>()){
+                b.Padding=compact?new(5,6,5,6):new(11,7,11,7);
+                b.Margin=new(compact?1:2);
+                b.FontSize=compact?12:13;
+            }
+        };
         saveTimer.Tick+=(_,_)=>SaveAuto();
         SourceInitialized+=(_,_)=>{
             handle=new WindowInteropHelper(this).Handle;
@@ -55,7 +64,7 @@ partial class Editor:System.Windows.Window {
                 try{p=Data.Load(Data.Last);}catch(Exception e){restoreFailed=true;Report(L.S("자동 복구 실패 · ")+e.Message+L.S(" · 기존 파일을 백업한 뒤 새 프로필을 만드세요."));}
             }
             SetupKeys();RefreshTargets();Rebuild(p.Scenes.FirstOrDefault());
-            if(!restoreFailed)Report(L.S("창을 선택하세요. 연습 창에서는 START → FINISH를 시험할 수 있습니다."));
+            if(!restoreFailed)Report(L.S("대상을 고르면 캡처할 영역에 테두리가 표시됩니다."));
             if(!stopAvailable)Report(L.S("중지 키 사용 중 · 공통 설정에서 다른 키를 선택하세요."));
             if(!shotAvailable||!resumeAvailable)Report(L.S("일부 단축키가 사용 중입니다. 버튼으로도 조작할 수 있습니다."));
         };
@@ -67,7 +76,12 @@ partial class Editor:System.Windows.Window {
         menu.Items.Add(L.S("TapCue 열기"),null,(_,_)=>Dispatcher.Invoke(RestoreWindow));
         menu.Items.Add(L.S("중지"),null,(_,_)=>Dispatcher.Invoke(()=>Stop()));
         tray.ContextMenuStrip=menu;
-        Targets.SelectionChanged+=(_,_)=>{if(!updating&&paused&&pausedTarget!=Target)Stop();};
+        Targets.SelectionChanged+=(_,_)=>{
+            if(updating||!IsLoaded)return;
+            if(paused&&pausedTarget!=Target)Stop();
+            UpdateCaptureOptions();
+            if(Target!=null)HighlightTarget();
+        };
         PreviewKeyDown+=(_,e)=>{
             if(AboutLayer.IsVisible){if(e.Key==Key.Escape){CloseAbout(this,new());e.Handled=true;}return;}
             if(e.Key==Key.Escape){Stop();e.Handled=true;}
@@ -80,7 +94,7 @@ partial class Editor:System.Windows.Window {
     void RestoreWindow(){if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
     void OnClosing(object? sender,CancelEventArgs e){
         if(busy){closing=true;cancel?.Cancel();e.Cancel=true;return;}
-        closing=true;captureVersion++;SaveAuto();
+        closing=true;HideOutline();captureVersion++;SaveAuto();
         SystemEvents.SessionSwitch-=Session;SystemEvents.PowerModeChanged-=Power;
         foreach(int id in new[]{1,2,3})Native.UnregisterHotKey(handle,id);
         tray.Dispose();demo?.Close();
@@ -164,16 +178,28 @@ partial class Editor:System.Windows.Window {
         if(paused)Stop();
         p=next;deleted=null;restoreFailed=false;SetupKeys();Rebuild(p.Scenes.FirstOrDefault());Changed();SaveAuto();
     }
-    void NewProfile(object s,RoutedEventArgs e){if(ReplaceOk())Replace(new());}
+    void NewProfile(object s,RoutedEventArgs e){if(ReplaceOk()){Replace(new());SelectDisplay();Report(L.S("대상을 고르면 캡처할 영역에 테두리가 표시됩니다."));}}
     void LoadProfile(object s,RoutedEventArgs e){
         var d=new OpenFileDialog{Filter=L.S("TapCue 프로필|*.tapcue;*.bak")};
-        if(d.ShowDialog(this)==true&&ReplaceOk())try{Replace(Data.Load(d.FileName));Targets.SelectedIndex=-1;Report(L.S("불러왔습니다. 대상 창을 선택하세요."));}catch(Exception ex){Error(ex);}
+        if(d.ShowDialog(this)==true&&ReplaceOk())try{Replace(Data.Load(d.FileName));SelectDisplay();Report(L.S("대상을 고르면 캡처할 영역에 테두리가 표시됩니다."));}catch(Exception ex){Error(ex);}
     }
-    void RefreshTargets(object? s=null,RoutedEventArgs? e=null){
-        var last=Target;var list=Native.Windows();
-        if(demo!=null&&Native.Get(new WindowInteropHelper(demo).Handle,true) is Target item)list.Insert(0,item);
-        updating=true;Targets.ItemsSource=list;Targets.SelectedItem=list.Find(x=>x.Hwnd==last?.Hwnd&&x.Start==last.Start);updating=false;
-        Targets.ToolTip=list.Count==0?L.S("창이 없습니다. 대상 앱을 열고 새로고침하세요."):L.S("대상 창을 선택하세요.");
+    void UpdateChoices(object sender,EventArgs e)=>RefreshTargets();
+    void SelectDisplay(){
+        RefreshTargets();
+        Targets.SelectedItem=Targets.Items.OfType<Target>().FirstOrDefault(x=>x.FullScreen);
+        UpdateCaptureOptions();
+    }
+    void RefreshTargets(){
+        var last=Target;var list=Native.Displays();
+        if(demo!=null&&Native.Get(new WindowInteropHelper(demo).Handle,true) is Target item)list.Add(item);
+        list.AddRange(Native.Windows());
+        updating=true;
+        Targets.ItemsSource=list;
+        Targets.SelectedItem=last==null?list.FirstOrDefault(x=>x.FullScreen):list.Find(x=>x.Hwnd==last.Hwnd&&x.Start==last.Start&&x.Display==last.Display);
+        updating=false;
+        if(last!=null&&Target==null){if(paused)Stop();Report(L.S("대상 창을 선택하세요."));}
+        Targets.ToolTip=L.S("대상을 고르면 캡처할 영역에 테두리가 표시됩니다.");
+        UpdateCaptureOptions();
     }
     async void OpenDemo(object sender,RoutedEventArgs e){
         if(!ReplaceOk())return;
@@ -183,7 +209,7 @@ partial class Editor:System.Windows.Window {
             await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
             if(demo==null)return;
             RefreshTargets();
-            Targets.SelectedIndex=0;
+            Targets.SelectedItem=Targets.Items.OfType<Target>().FirstOrDefault(x=>x.Hwnd==new WindowInteropHelper(demo).Handle);
             if(Target==null||Target.Hwnd!=new WindowInteropHelper(demo).Handle)throw new Exception(L.S("연습 창을 확인하세요."));
             var g=Native.Measure(Target,new());
             Replace(Demo.Example(g.Client.Width,g.Client.Height));
@@ -210,6 +236,10 @@ partial class Editor:System.Windows.Window {
     }
     void Select(Scene? a){
         current=a;undo.Clear();zoom=1;tool=0;
+        SceneActions.Visibility=LinkButton.Visibility=ZoomActions.Visibility=AreaTools.Visibility=a==null?Visibility.Collapsed:Visibility.Visible;
+        MoveUp.IsEnabled=a!=null&&p.Scenes.IndexOf(a)>0;
+        MoveDown.IsEnabled=a!=null&&p.Scenes.IndexOf(a)<p.Scenes.Count-1;
+        Points.IsEnabled=Preview.IsEnabled=Once.IsEnabled=StartButton.IsEnabled=a!=null&&!busy;
         Empty.Visibility=a==null?Visibility.Visible:Visibility.Collapsed;
         RefImage.Source=a==null?null:Photo.Bitmap(a.Image);CanvasTitle.Text=a?.Name??L.S("장면 편집");
         Coords.Text="";Configure();RefreshView();
@@ -251,9 +281,12 @@ partial class Editor:System.Windows.Window {
     void Shoot(object s,RoutedEventArgs e)=>TakePhoto(true);
     async void TakePhoto(bool wait){
         if(Target is not Target t){Report(L.S("먼저 상단에서 대상 창을 선택하세요."));return;}
-        int v=++captureVersion;
+        HideOutline();int v=++captureVersion;
         try{
-            if(wait){
+            if(t.FullScreen){
+                if(WindowState!=WindowState.Minimized)WindowState=WindowState.Minimized;
+                await Task.Delay(wait?1200:300);
+            }else if(wait){
                 Report(L.S("10초 이내에 대상 창으로 전환하세요. 1초 후 촬영합니다."));
                 WindowState=WindowState.Minimized;
                 if(demo!=null&&new WindowInteropHelper(demo).Handle==t.Hwnd)demo.Activate();
@@ -367,7 +400,7 @@ partial class Editor:System.Windows.Window {
             foreach(var c in new[]{count,delay,gap})c.TextChanged+=(_,_)=>Summary();
             kind.SelectionChanged+=(_,_)=>{if(s.Method==2){count.Text="2";gap.Text=Data.Fmt(Math.Min(180,Math.Max(50,(int)Native.GetDoubleClickTime()/2)));}Summary();};
             Summary();
-            Text(a,L.S("단위 없이 쓰면 초입니다. 예) 0.18초, 30초, 1분 30초"));
+            Text(a,L.S("기본 단위는 초입니다. 예) 30초, 1분 30초"));
             Num(a,L.S("안쪽 여백 (%)"),s.Inset,0,45,v=>s.Inset=v);
             Text(a,L.S("재실행"),true);
             Choice(a,L.S("반복 조건"),s.Repeat,[L.S("재진입 시"),L.S("한 번만"),L.S("화면 유지 중")],v=>s.Repeat=v);
@@ -390,7 +423,7 @@ partial class Editor:System.Windows.Window {
             Time(b,L.S("대기 만료"),s.Timeout,v=>s.Timeout=v,100);
             Toggle(b,L.S("연결 시간 초과 시 일시정지"),s.PauseTimeout,v=>s.PauseTimeout=v);
             Text(b,L.S("연결 전용 장면은 이전 장면이 실행된 뒤에만 찾습니다. 정지 조건 장면은 클릭하지 않습니다."));
-            ActionButton(b,L.S("현재 사진에서 인식 검사"),()=>TestPoints());
+
             Text(b,L.S("배치별 대체 사진"),true);
             Text(b,L.S("동작은 공유하고 사진별로 위치를 지정합니다. 편집할 사진을 누르면 맨 앞으로 가져옵니다."));
             for(int i=0;i<s.Alternatives.Count;i++){
@@ -412,10 +445,13 @@ partial class Editor:System.Windows.Window {
         }
         ActionButton(g,L.S("ⓘ   앱 정보"),()=>AboutClick(this,new()));
         Text(g,L.S("화면 캡처"),true);
-        Choice(g,L.S("방식"),p.Capture,[L.S("대상 창"),L.S("모니터 전체"),L.S("보이는 창 복사")],v=>p.Capture=v);
-        Text(g,L.S("모니터 전체를 찾아도 선택한 창 안에서만 클릭합니다. 창 복사는 가려진 부분을 볼 수 없습니다."));
+        windowOptions=new StackPanel();g.Children.Add(windowOptions);
+        Choice(windowOptions,L.S("방식"),p.Capture,[L.S("대상 창"),L.S("모니터 전체"),L.S("보이는 창 복사")],v=>{p.Capture=v;HighlightTarget();});
+        Text(windowOptions,L.S("모니터 전체를 찾아도 선택한 창 안에서만 클릭합니다. 창 복사는 가려진 부분을 볼 수 없습니다."));
+        monitorHint=Text(g,L.S("전체 화면을 확인하고 시작 시 맨 앞에 있는 창 안에서만 클릭합니다."));
+        UpdateCaptureOptions();
         ActionButton(g,L.S("표시 영역 설정 · 검은 띠 보정"),SetView);
-        ActionButton(g,L.S("전체 영역으로 복원"),()=>{p.View=Box.Full;Changed();Report(L.S("표시 영역 전체로 복원"));});
+        ActionButton(g,L.S("전체 영역으로 복원"),()=>{p.View=Box.Full;Changed();HighlightTarget();Report(L.S("표시 영역 전체로 복원"));});
         Toggle(g,L.S("여러 배율에서 찾기"),p.ExtraScale,v=>p.ExtraScale=v);
         Toggle(g,L.S("단색 배경"),p.Solid,v=>{p.Solid=v;Theme();});
         Theme();
@@ -627,16 +663,19 @@ partial class Editor:System.Windows.Window {
     }
     async void SetView(){
         if(Target is not Target t){Report(L.S("대상 창을 먼저 선택하세요."));return;}
-        var config=p.Clone();config.View=Box.Full;
+        HideOutline();var config=p.Clone();config.View=Box.Full;
         try{
+            if(t.FullScreen){WindowState=WindowState.Minimized;await Task.Delay(450);}
+            if(closing||busy||Target!=t)return;
             var data=await Task.Run(()=>{
                 using var cap=new Capture(t,config);using var frame=cap.Read(default);using var m=new Mat(frame.Pixels,frame.Geometry.View);
                 return (Photo.Png(m),Photo.Bars(m),m.Width,m.Height);
             });
             if(Target!=t||busy||closing)return;
+            if(t.FullScreen)RestoreWindow();
             var box=EditBox(data.Item2,data.Width,data.Height,L.S("표시 영역 · 검은 띠 자동 제안"),Photo.Bitmap(data.Item1,700));
-            if(box!=null){p.View=box.Value;Changed();Report(L.S("표시 영역 적용 · 캡처한 새 사진에서 확인하세요."));}
-        }catch(Exception ex){Error(ex);}
+            if(box!=null){p.View=box.Value;Changed();HighlightTarget();Report(L.S("표시 영역 적용 · 캡처한 새 사진에서 확인하세요."));}
+        }catch(Exception ex){if(!closing){RestoreWindow();Error(ex);}}
     }
     void TestPoints(object? sender=null,RoutedEventArgs? e=null){
         if(current==null||!Valid())return;
@@ -668,10 +707,12 @@ partial class Editor:System.Windows.Window {
     void Enable(bool run){
         Header.IsEnabled=Body.IsEnabled=Points.IsEnabled=Preview.IsEnabled=Once.IsEnabled=StartButton.IsEnabled=!run;
         PauseButton.IsEnabled=run;
+        if(!run&&current==null)Points.IsEnabled=Preview.IsEnabled=Once.IsEnabled=StartButton.IsEnabled=false;
         tray.Visible=run;
     }
     async void Start(RunKind kind,bool resume=false){
         if(busy||!Valid())return;
+        HideOutline();
         if(Target is not Target target){Report(L.S("대상 창을 선택하세요."));return;}
         if(!stopAvailable){Report(L.S("중지 단축키가 사용 중입니다. 공통 탭에서 키를 변경하세요."));return;}
         var config=p.Clone();
@@ -682,10 +723,14 @@ partial class Editor:System.Windows.Window {
         }
         try{config.Validate(true);Native.Measure(target,config);}
         catch(Exception ex){Error(ex);return;}
-        if(resume&&(target.Hwnd!=pausedTarget?.Hwnd||target.Start!=pausedTarget.Start)){Stop();return;}
-        if(!resume&&kind!=RunKind.Preview){
+        if(resume&&(target.Hwnd!=pausedTarget?.Hwnd||target.Start!=pausedTarget.Start||target.Display!=pausedTarget.Display)){Stop();return;}
+        if((!resume||target.FullScreen)&&kind!=RunKind.Preview){
             string what=kind==RunKind.Once?L.S("선택한 장면만 실제 1회 클릭합니다."):L.F("자동 실행 · 사용 장면 {0}개",config.Scenes.Count(a=>a.Enabled));
-            if(!Ask(L.F("{0}\n\n{1}\n마우스가 실제로 움직입니다. 허용된 앱에서만 사용하세요.\n대상 창 활성화 후 {2} 뒤 시작합니다.\n\n중지   Ctrl + Alt + F{3}",target.Title,what,Data.Fmt(config.Countdown),p.StopKey)))return;
+            if(target.FullScreen){
+                config.Countdown=Math.Max(config.Countdown,500);
+                what+="\n"+L.S("전체 화면을 확인하고 시작 시 맨 앞에 있는 창 안에서만 클릭합니다.");
+            }
+            if(!Ask(L.F(target.FullScreen?"{0}\n\n{1}\n마우스가 실제로 움직입니다. 허용된 앱에서만 사용하세요.\n{2} 안에 대상 창으로 전환하세요.\n\n중지   Ctrl + Alt + F{3}":"{0}\n\n{1}\n마우스가 실제로 움직입니다. 허용된 앱에서만 사용하세요.\n대상 창 활성화 후 {2} 뒤 시작합니다.\n\n중지   Ctrl + Alt + F{3}",target.Title,what,Data.Fmt(config.Countdown),p.StopKey)))return;
         }
         SaveAuto();captureVersion++;runMode=kind;paused=false;pausedTarget=target;
         if(!resume)history=new();

@@ -23,7 +23,7 @@ Get-Content QA/verify.txt
 Get-Content QA/editor.txt
 ```
 
-The first check uses synthetic images. The second opens the editor and renders four languages. To test actual mouse input separately, run `& $app --test-window | Out-Null` on an unlocked desktop. Focus the practice window and keep it unobstructed. This test sends two real clicks to its own practice window, then checks cancellation and scene changes without further input. See `QA/windows.txt`.
+The first check uses synthetic images. The second opens the editor and renders four languages. To test actual mouse input separately, run `& $app --test-window | Out-Null` on an unlocked desktop. Focus the practice window and keep it unobstructed. The test requests a 32:9 client area on sufficiently wide displays. It sends two clicks using window capture and two using monitor capture, all restricted to the same practice window. It then checks cancellation and scene changes without further input. See `QA/windows.txt`.
 
 ## Data and dependencies
 

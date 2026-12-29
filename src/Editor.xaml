@@ -53,7 +53,7 @@
   <Setter Property="Foreground" Value="White"/><Setter Property="Margin" Value="2"/><Setter Property="MinHeight" Value="34"/><Setter Property="MaxDropDownHeight" Value="335"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
     <Grid><ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="bd" CornerRadius="10" Background="#18FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1"><TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="White" Text="⌄"/></Border>
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="bd" CornerRadius="10" Background="#18FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1"><Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" Data="M0 0L4 4 8 0" Stroke="#DFDDEC" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#ABA0EF"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template></ToggleButton>
      <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,4,28,4" VerticalAlignment="Center" ClipToBounds="True"/>
      <Popup Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}"><Border Margin="0,3" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxWidth="760" Padding="4" CornerRadius="10" BorderBrush="#646284" BorderThickness="1" Background="#28283D">
@@ -83,14 +83,45 @@
   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <Border Style="{StaticResource Panel}" Padding="9,4,15,4" Margin="0,0,10,0"><StackPanel Orientation="Horizontal"><Image Source="TapCue.png" RenderOptions.BitmapScalingMode="HighQuality" Width="32" Height="32"/><TextBlock Text="TapCue" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="22" FontWeight="SemiBold"/></StackPanel></Border>
   <Border Grid.Column="1" Style="{StaticResource Panel}" Padding="8,4"><DockPanel>
-   <Button DockPanel.Dock="Right" Content="{DynamicResource Txt188}" Click="RefreshTargets"/>
-   <TextBlock DockPanel.Dock="Left" Margin="5,0,10,0" Text="{DynamicResource Txt110}" VerticalAlignment="Center"/>
-   <ComboBox x:Name="Targets" MinHeight="30" Height="30" ToolTip="{DynamicResource Txt189}"/>
+   <Button DockPanel.Dock="Right" Width="32" Padding="0" Click="Locate" ToolTip="{DynamicResource LocateLabel}" AutomationProperties.Name="{DynamicResource LocateLabel}">
+    <Viewbox Width="18" Height="18"><Canvas Width="20" Height="20"><Path Data="M7 2H3Q2 2 2 3V7 M13 2H17Q18 2 18 3V7 M2 13V17Q2 18 3 18H7 M13 18H17Q18 18 18 17V13 M6 10H14 M10 6V14" Stroke="#F5F3FF" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+   </Button>
+   <TextBlock DockPanel.Dock="Left" Margin="5,0,10,0" Text="{DynamicResource TargetLabel}" VerticalAlignment="Center"/>
+   <ComboBox x:Name="Targets" DropDownOpened="UpdateChoices" MinHeight="30" Height="30" ToolTip="{DynamicResource Txt189}"/>
   </DockPanel></Border>
   <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="6,4" Margin="10,0,0,0"><StackPanel Orientation="Horizontal">
    <Button Content="{DynamicResource Txt190}" Click="OpenDemo"/><Button Content="{DynamicResource Txt191}" Click="LoadProfile"/><Button Content="{DynamicResource Txt192}" Click="SaveProfile"/><Button Content="{DynamicResource Txt193}" Click="NewProfile"/>
-   <ComboBox x:Name="Languages" Width="103" MinHeight="30" Height="30" VerticalAlignment="Center" ToolTip="Language · 한국어 · 日本語 · 简体中文" AutomationProperties.Name="Language" SelectionChanged="LanguageChanged"/>
-   <Button Content="ⓘ" FontSize="16" Width="30" Padding="0" Click="AboutClick" AutomationProperties.Name="{DynamicResource Txt194}" ToolTip="{DynamicResource Txt194}"/>
+   <ComboBox x:Name="Languages" MinHeight="30" Height="30" VerticalAlignment="Center" AutomationProperties.Name="Language" SelectionChanged="LanguageChanged">
+    <ComboBox.Template>
+     <ControlTemplate TargetType="ComboBox">
+      <Grid>
+       <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+        <ToggleButton.Template>
+         <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="shell" CornerRadius="10" Background="#18FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" Padding="10,0">
+           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock x:Name="ChosenLanguage" Text="{DynamicResource LanguageLabel}" Foreground="#FAF9FF" VerticalAlignment="Center"/>
+            <Path Margin="7,0,0,0" VerticalAlignment="Center" Data="M0 0L4 4 8 0" Stroke="#DFDDEC" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+           </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shell" Property="BorderBrush" Value="#B7ABFF"/></Trigger></ControlTemplate.Triggers>
+         </ControlTemplate>
+        </ToggleButton.Template>
+       </ToggleButton>
+       <Popup Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True" IsOpen="{TemplateBinding IsDropDownOpen}">
+        <Border Background="#28283D" BorderBrush="#646284" BorderThickness="1" Padding="4" CornerRadius="11" Margin="0,4" MinWidth="158"><ItemsPresenter/></Border>
+       </Popup>
+      </Grid>
+     </ControlTemplate>
+    </ComboBox.Template>
+   </ComboBox>
+   <Button x:Name="InfoButton" Width="30" Padding="0" Click="AboutClick" AutomationProperties.Name="{DynamicResource Txt194}" ToolTip="{DynamicResource Txt194}">
+    <Grid Width="18" Height="18">
+     <Ellipse Margin="1" Stroke="#F5F3FF" StrokeThickness="1.4"/>
+     <Ellipse Width="2" Height="2" VerticalAlignment="Top" Margin="0,5,0,0" Fill="#F5F3FF"/>
+     <Border Width="2" Height="5" CornerRadius="1" VerticalAlignment="Top" Margin="0,8,0,0" Background="#F5F3FF"/>
+    </Grid>
+   </Button>
   </StackPanel></Border>
  </Grid>
  <Grid Grid.Row="1" x:Name="Body" Margin="0,12"><Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftCol" Width="224"/><ColumnDefinition/><ColumnDefinition x:Name="RightCol" Width="321"/></Grid.ColumnDefinitions>
@@ -98,11 +129,11 @@
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Margin="3,3,3,5"><TextBlock x:Name="SceneCount" DockPanel.Dock="Right" Foreground="{StaticResource soft}" HorizontalAlignment="Right"/><TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Txt195}"/></DockPanel>
    <StackPanel DockPanel.Dock="Bottom">
-    <UniformGrid Columns="2"><Button Content="{DynamicResource Txt196}" Click="Duplicate"/><Button Content="{DynamicResource Txt197}" Click="RemoveScene"/><Button Content="{DynamicResource Txt198}" Click="Up"/><Button Content="{DynamicResource Txt199}" Click="Down"/></UniformGrid>
+    <UniformGrid x:Name="SceneActions" Columns="2"><Button Content="{DynamicResource Txt196}" Click="Duplicate"/><Button Content="{DynamicResource Txt197}" Click="RemoveScene"/><Button Content="{DynamicResource Txt198}" x:Name="MoveUp" Click="Up"/><Button Content="{DynamicResource Txt199}" x:Name="MoveDown" Click="Down"/></UniformGrid>
     <Border Margin="0,8" Height="1" Background="#25FFFFFF"/>
     <Button Style="{StaticResource Accent}" Content="{DynamicResource Txt200}" Click="AddImage"/>
-    <Button Content="{DynamicResource Txt201}" ToolTip="{DynamicResource Txt202}" Click="Shoot"/>
-    <Button Content="{DynamicResource Txt203}" ToolTip="{DynamicResource Txt204}" Click="AddNext"/>
+    <Button Content="{DynamicResource CaptureLabel}" ToolTip="{DynamicResource CaptureTip}" FontSize="12" Padding="4,7" Click="Shoot"/>
+    <Button x:Name="LinkButton" Content="{DynamicResource Txt203}" ToolTip="{DynamicResource Txt204}" Click="AddNext"/>
    </StackPanel>
    <ListBox x:Name="Scenes" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SceneSelected"><ListBox.Template><ControlTemplate TargetType="ListBox"><ScrollViewer Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer></ControlTemplate></ListBox.Template></ListBox>
   </DockPanel>
@@ -110,10 +141,10 @@
  <Border Grid.Column="1" Style="{StaticResource Panel}" Margin="12,0" Padding="13">
   <DockPanel>
    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right"><Button Content="{DynamicResource Txt80}" Click="Fit"/><Button Content="{DynamicResource Txt205}" Click="Bottom"/><Button Content="−" Click="ZoomOut"/><Button Content="＋" Click="ZoomIn"/></StackPanel>
+    <StackPanel x:Name="ZoomActions" Orientation="Horizontal" DockPanel.Dock="Right"><Button Content="{DynamicResource Txt80}" Click="Fit"/><Button Content="{DynamicResource Txt205}" Click="Bottom"/><Button Content="−" Click="ZoomOut"/><Button Content="＋" Click="ZoomIn"/></StackPanel>
     <TextBlock x:Name="CanvasTitle" Text="{DynamicResource Txt27}" FontSize="16" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="4,0"/>
    </DockPanel>
-   <StackPanel DockPanel.Dock="Bottom">
+   <StackPanel x:Name="AreaTools" DockPanel.Dock="Bottom">
     <WrapPanel x:Name="Tools" HorizontalAlignment="Center" Margin="0,8,0,3">
      <Button Content="{DynamicResource Txt206}" Tag="0" Click="Tool"/><Button Content="{DynamicResource Txt207}" Tag="1" Click="Tool"/><Button Content="{DynamicResource Txt208}" Tag="2" Click="Tool"/><Button Content="{DynamicResource Txt209}" Tag="3" Click="Tool"/><Button Content="{DynamicResource Txt210}" Tag="4" Click="Tool"/>
     </WrapPanel>
@@ -131,7 +162,6 @@
     <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20">
      <TextBlock Text="{DynamicResource Txt215}" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center"/>
      <TextBlock Text="{DynamicResource Txt216}" Style="{StaticResource Hint}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,9,0,15"/>
-     <Button Content="{DynamicResource Txt217}" Style="{StaticResource Accent}" Click="OpenDemo"/>
     </StackPanel>
    </Grid></Border>
   </DockPanel>
@@ -139,7 +169,7 @@
  <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="12">
   <DockPanel>
    <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="0,0,0,9">
-    <Button x:Name="SceneTab" Content="{DynamicResource Txt218}" Click="Tab"/><Button x:Name="MoreTab" Content="{DynamicResource Txt219}" Padding="3,7" Click="Tab"/><Button x:Name="GlobalTab" Content="{DynamicResource Txt220}" Click="Tab"/>
+    <Button x:Name="SceneTab" Padding="3,7" Content="{DynamicResource Txt218}" Click="Tab"/><Button x:Name="MoreTab" Content="{DynamicResource Txt219}" Padding="3,7" Click="Tab"/><Button x:Name="GlobalTab" Padding="3,7" Content="{DynamicResource Txt220}" Click="Tab"/>
    </UniformGrid>
    <ScrollViewer x:Name="Settings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="3,0,6,0">

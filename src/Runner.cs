@@ -30,6 +30,15 @@ sealed class History {
     }
 }
 sealed class Runner(Target target,Profile p,RunKind kind,History history,Action<string> notify,CancellationToken ct,Action<Mat,R,Pt>? preview=null) {
+#if TAPCUE_QA
+    internal Func<Frame>? PreviewSource {get;init;}
+#endif
+    Frame ReadFrame(Capture capture){
+#if TAPCUE_QA
+        if(kind==RunKind.Preview&&PreviewSource!=null)return PreviewSource();
+#endif
+        return capture.Read(ct);
+    }
     sealed class State(Template t){
         public Template T=t;
         public Scene S=>T.Scene;
@@ -62,17 +71,18 @@ sealed class Runner(Target target,Profile p,RunKind kind,History history,Action<
         try {
             foreach(var s in p.Scenes.Where(s=>s.Enabled).OrderByDescending(s=>s.Priority))states.Add(new(new Template(s)));
             long end=Now+30000;
-            notify(L.S("30초 안에 선택한 대상 창을 활성화하세요."));
-            while(Native.GetForegroundWindow()!=target.Hwnd||Native.IsIconic(target.Hwnd)){
+            if(!target.FullScreen)notify(L.S("30초 안에 선택한 대상 창을 활성화하세요."));
+            while(target.Hwnd!=0&&(Native.GetForegroundWindow()!=target.Hwnd||Native.IsIconic(target.Hwnd))){
                 ct.ThrowIfCancellationRequested();if(!target.Exists||Now>=end)throw new InvalidOperationException(L.S("대상 창을 확인하지 못했습니다."));
                 ct.WaitHandle.WaitOne(40);
             }
-            end=Now+p.Countdown;long update=0;
+            end=Now+(target.FullScreen?Math.Max(500,p.Countdown):p.Countdown);long update=0;
             while(Now<end){
                 ct.ThrowIfCancellationRequested();Native.Active(target);
                 if(Now>=update){notify(L.S("대상 확인 중 · ")+Data.Fmt(Math.Max(0,end-Now)));update=Now+250;}
                 ct.WaitHandle.WaitOne(20);
             }
+            if(target.FullScreen&&target.Hwnd==0&&kind!=RunKind.Preview)target=Native.BindForeground(target);
             Native.GetCursorPos(out cursor);started=Now;prior=history.Elapsed;
             long nextInfo=0;string info=L.S("첫 검사");
             while(true){
@@ -103,7 +113,7 @@ sealed class Runner(Target target,Profile p,RunKind kind,History history,Action<
                     if(due-now>2500)capture.Reset();
                     ct.WaitHandle.WaitOne((int)Math.Min(35,due-now));continue;
                 }
-                using var frame=capture.Read(ct);Guard();
+                using var frame=ReadFrame(capture);Guard();
                 var g=frame.Geometry;
                 if(geometry!=null&&geometry.Value!=g){
                     foreach(var a in states){a.Cancel();a.Due=Now+350;}
@@ -176,7 +186,7 @@ sealed class Runner(Target target,Profile p,RunKind kind,History history,Action<
                 if(follow!=null&&Now>=deadline)continue;
                 if(frame.Age>p.Age){
                     info=L.S("검사 지연 · 새 화면으로 재확인");
-                    using var fresh=capture.Read(ct);
+                    using var fresh=ReadFrame(capture);
                     if(fresh.Geometry!=g){chosen.Cancel();continue;}
                     using var fg=Photo.Gray(fresh.Pixels);
                     foreach(var b in states.Where(x=>x.S.Entry==2)){
@@ -196,7 +206,7 @@ sealed class Runner(Target target,Profile p,RunKind kind,History history,Action<
                 }
                 Pt absolute=new(pt.X+g.Source.X,pt.Y+g.Source.Y);
                 Guard();history.Limit(p,Now);
-                if(!Native.Owns(target,absolute))throw new InvalidOperationException(L.S("클릭할 위치가 가려졌습니다."));
+                if(target.Hwnd!=0&&!Native.Owns(target,absolute))throw new InvalidOperationException(L.S("클릭할 위치가 가려졌습니다."));
                 if(kind!=RunKind.Preview){
                     Native.Click(target,p,g,absolute,ct);
                     cursor=absolute;

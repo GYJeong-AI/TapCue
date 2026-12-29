@@ -9,22 +9,34 @@ static class L {
     public static readonly string[] Codes=["ko","en","ja","zh-CN"];
     public static readonly string[] Names=["한국어","English","日本語","简体中文"];
     public static int Current {get;set;}
+    public const int SystemIndex=4;
+    public static int Preference {get;private set;}=SystemIndex;
+    public static int Resolve(int index){
+        if(index>=0&&index<SystemIndex)return index;
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch{"ko"=>0,"ja"=>2,"zh"=>3,_=>1};
+    }
     static string PathName=>Path.Combine(Data.Folder,"language.txt");
     internal static void Load(){
-        string code=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-        if(code=="zh")code="zh-CN";
+        string code="system";
         try{if(File.Exists(PathName))code=File.ReadAllText(PathName).Trim();}catch(IOException){}catch(UnauthorizedAccessException){}
         int i=Array.IndexOf(Codes,code);
-        Current=i<0?1:i;
+        Preference=i<0?SystemIndex:i;
+        Current=Resolve(Preference);
     }
     internal static void Save(int index){
         Directory.CreateDirectory(Data.Folder);
-        File.WriteAllText(PathName,Codes[index]);
+        File.WriteAllText(PathName,index==SystemIndex?"system":Codes[index]);
+        Preference=index;
     }
     public static string S(string key)=>Current==0?key:Translations[key][Current-1];
     public static string F(string key,params object[] args)=>string.Format(CultureInfo.InvariantCulture,S(key),args);
     public static void Apply(System.Windows.Window window){
         window.Language=XmlLanguage.GetLanguage(Codes[Current]);
+        window.Resources["TargetLabel"]=S("대상");
+        window.Resources["LocateLabel"]=S("선택 영역 표시");
+        window.Resources["CaptureLabel"]=S("캡처")+"   Ctrl+Alt+F9";
+        window.Resources["CaptureTip"]=S("선택한 화면이나 창을 캡처합니다.");
+        window.Resources["LanguageLabel"]=Names[Current];
         window.Resources["Txt187"]=S("TapCue   ·   장면 편집");
         window.Resources["Txt188"]=S("새로고침");
         window.Resources["Txt110"]=S("대상 창");
@@ -57,7 +69,7 @@ static class L {
         window.Resources["Txt213"]=S("좌표");
         window.Resources["Txt214"]=S("드래그로 지정 · Shift로 다시 그리기 · 방향키로 이동");
         window.Resources["Txt215"]=S("첫 장면을 등록하세요");
-        window.Resources["Txt216"]=S("대상 창을 선택해 캡처하거나 사진을 불러오세요.");
+        window.Resources["Txt216"]=S("화면을 캡처하거나 사진을 불러오세요.");
         window.Resources["Txt217"]=S("연습 창으로 시작");
         window.Resources["Txt218"]=S("동작");
         window.Resources["Txt219"]=S("인식 · 연결");
@@ -81,6 +93,14 @@ static class L {
         window.Resources["Txt232"]=S("라이선스 및 고지문 보기");
     }
     internal static readonly Dictionary<string,string[]> Translations=new(){
+        ["시스템 설정"]=["System default","システム設定","跟随系统"],
+        ["캡처"]=["Capture","撮影","截图"],
+        ["대상"]=["Target","対象","目标"],
+        ["선택 영역 표시"]=["Show capture area","対象範囲を表示","显示所选区域"],
+        ["선택한 화면이나 창을 캡처합니다."]=["Capture the selected screen or window.","選択した画面または画面を撮影します。","截取所选屏幕或窗口。"],
+        ["선택한 화면에서 사용할 창을 앞으로 가져오세요."]=["Bring the intended window to the front on the selected display.","選んだ画面で対象のウィンドウを前面にしてください。","请将目标窗口置于所选屏幕的前台。"],
+        ["전체 화면을 확인하고 시작 시 맨 앞에 있는 창 안에서만 클릭합니다."]=["Scans the full screen. Clicks stay inside the window in front at start.","画面全体を検索し、開始時に最前面のウィンドウ内だけをクリックします。","检查整个屏幕，仅在启动时位于前台的窗口内点击。"],
+        ["대상을 고르면 캡처할 영역에 테두리가 표시됩니다."]=["Choose a target to highlight its capture area.","対象を選ぶと撮影範囲を枠で表示します。","选择目标后会显示截图范围的边框。"],
         ["전체 화면"]=["Full screen","画面全体","全屏"],
         ["언어"]=["Language","言語","语言"],
         ["자동 복구 실패 · "] = ["Restore failed · ","復元に失敗しました · ","恢复失败 · "],
@@ -149,7 +169,7 @@ static class L {
         [" 뒤 한 번 클릭"] = [" delay, then one click","後に 1 回クリック","后点击一次"],
         ["{0}회 · 마지막 클릭까지 최소 {1}"] = ["{0} clicks · at least {1} until the last click","{0} 回 · 最後まで最短 {1}","点击 {0} 次 · 至少需要 {1}"],
         ["  ·  세션 시간 초과"] = ["  ·  Exceeds session limit","  ·  制限時間超過","  ·  超过运行时限"],
-        ["단위 없이 쓰면 초입니다. 예) 0.18초, 30초, 1분 30초"] = ["Numbers alone mean seconds. Try 0.18s, 30s or 1min 30s.","単位なしは秒です。例 0.18秒、30秒、1分30秒","默认单位为秒。例如 0.18秒、30秒、1分钟30秒。"],
+        ["기본 단위는 초입니다. 예) 30초, 1분 30초"] = ["Seconds by default. Try 30s or 1min 30s.","単位なしは秒です。例 0.18秒、30秒、1分30秒","默认单位为秒。例如 0.18秒、30秒、1分钟30秒。"],
         ["안쪽 여백 (%)"] = ["Inset (%)","内側の余白 (%)","内边距 (%)"],
         ["재실행"] = ["Repeat","繰り返し","重复"],
         ["반복 조건"] = ["Repeat when","繰り返し条件","重复条件"],
@@ -256,6 +276,7 @@ static class L {
         ["사용 중인 클릭 장면을 선택하세요."] = ["Select an enabled click scene.","有効なクリックシーンを選んでください。","请选择启用的点击场景。"],
         ["선택한 장면만 실제 1회 클릭합니다."] = ["Click once in the selected scene.","選択したシーンで実際に 1 回クリックします。","仅在所选场景实际点击一次。"],
         ["자동 실행 · 사용 장면 {0}개"] = ["Run · {0} enabled","実行 · 有効なシーン {0} 件","运行 · 已启用 {0} 个场景"],
+        ["{0}\n\n{1}\n마우스가 실제로 움직입니다. 허용된 앱에서만 사용하세요.\n{2} 안에 대상 창으로 전환하세요.\n\n중지   Ctrl + Alt + F{3}"] = ["{0}\n\n{1}\nThis moves your mouse. Only use it where permitted.\nSwitch to the target within {2}.\n\nStop   Ctrl + Alt + F{3}","{0}\n\n{1}\nマウスが動きます。許可された環境でのみ使用してください。\n{2} 以内に対象を前面にしてください。\n\n停止   Ctrl + Alt + F{3}","{0}\n\n{1}\n鼠标将实际移动。请仅在允许的环境下使用。\n请在 {2} 内切换到目标窗口。\n\n停止   Ctrl + Alt + F{3}"],
         ["{0}\n\n{1}\n마우스가 실제로 움직입니다. 허용된 앱에서만 사용하세요.\n대상 창 활성화 후 {2} 뒤 시작합니다.\n\n중지   Ctrl + Alt + F{3}"] = ["{0}\n\n{1}\nThis moves your mouse. Only use it where permitted.\nStarts {2} after you focus the target.\n\nStop   Ctrl + Alt + F{3}","{0}\n\n{1}\nマウスが動きます。許可された環境でのみ使用してください。\n対象を前面にしてから {2} 後に開始します。\n\n停止   Ctrl + Alt + F{3}","{0}\n\n{1}\n鼠标将实际移动。请仅在允许的环境下使用。\n激活目标窗口 {2} 后开始。\n\n停止   Ctrl + Alt + F{3}"],
         ["미리보기 · 입력 없음"] = ["Preview · No input","プレビュー · 入力なし","预览 · 无输入"],
         ["실제 1회"] = ["Click once","1 回実行","点击一次"],
@@ -291,15 +312,15 @@ static class L {
         ["하단 확대"] = ["Zoom bottom","下部拡大","放大底部"],
         ["찾을 곳"] = ["Find","検索","查找"],
         ["누를 곳"] = ["Click","クリック","点击"],
-        ["보조 조건"] = ["Secondary","補助条件","辅助条件"],
+        ["보조 조건"] = ["Also find","補助条件","辅助条件"],
         ["제외"] = ["Exclude","除外","排除"],
-        ["검색 범위"] = ["Search area","検索範囲","搜索范围"],
+        ["검색 범위"] = ["Search","検索範囲","搜索范围"],
         ["지우기"] = ["Clear","消去","清除"],
         ["되돌리기"] = ["Undo","戻す","撤销"],
         ["좌표"] = ["Position","座標","坐标"],
         ["드래그로 지정 · Shift로 다시 그리기 · 방향키로 이동"] = ["Drag to select · Shift+drag to redraw · Arrow keys to move","ドラッグで指定 · Shift で再指定 · 矢印で移動","拖动选择 · Shift 重画 · 方向键移动"],
         ["첫 장면을 등록하세요"] = ["Add your first scene","最初のシーンを追加","添加首个场景"],
-        ["대상 창을 선택해 캡처하거나 사진을 불러오세요."] = ["Capture a window or import an image.","ウィンドウを撮影するか、画像を追加してください。","截取窗口或导入图片。"],
+        ["화면을 캡처하거나 사진을 불러오세요."] = ["Capture the screen or import an image.","ウィンドウを撮影するか、画像を追加してください。","截取屏幕或导入图片。"],
         ["연습 창으로 시작"] = ["Start with practice","練習から始める","开始练习"],
         ["동작"] = ["Action","動作","动作"],
         ["인식 · 연결"] = ["Match","条件・連携","识别关联"],
@@ -423,17 +444,25 @@ static class L {
 }
 
 partial class Editor {
+    bool changingLanguage;
+    void FillLanguages(int index){
+        changingLanguage=true;
+        Languages.ItemsSource=L.Names.Append(L.S("시스템 설정")+" · "+L.Names[L.Resolve(L.SystemIndex)]).ToArray();
+        Languages.SelectedIndex=index;
+        Languages.ToolTip=L.S("언어")+" · "+(index==L.SystemIndex?L.S("시스템 설정"):L.Names[index]);
+        changingLanguage=false;
+    }
     void LanguageChanged(object sender,SelectionChangedEventArgs e){
         int index=Languages.SelectedIndex;
-        if(index<0||index==L.Current||!IsLoaded)return;
-        if(!Valid()||busy){Languages.SelectedIndex=L.Current;return;}
-        try{L.Save(index);}catch(Exception ex){Languages.SelectedIndex=L.Current;Error(ex);return;}
+        if(index<0||changingLanguage||index==L.Preference||!IsLoaded)return;
+        if(!Valid()||busy){FillLanguages(L.Preference);return;}
+        try{L.Save(index);}catch(Exception ex){FillLanguages(L.Preference);Error(ex);return;}
         SwitchLanguage(index);
     }
     void SwitchLanguage(int index){
-        L.Current=index;
-        Languages.SelectedIndex=index;
+        L.Current=L.Resolve(index);
         L.Apply(this);
+        FillLanguages(index);RefreshTargets();
         AboutLinks.Children.Clear();
         Notices.Text="";
         BuildAbout();
@@ -448,7 +477,7 @@ partial class Editor {
         Mode.Text=(paused?L.S("일시정지"):L.S("편집 중"))+L.S("   ·   중지 Ctrl + Alt + F")+p.StopKey;
         StartButton.Content=paused?L.S("재개"):L.S("자동 실행");
         StopButton.Content=L.S("■  중지");
-        Report(L.S("언어")+" · "+L.Names[index],false);
+        Report(L.S("언어")+" · "+L.Names[L.Current],false);
         if(demo!=null)demo.Title=L.S("TapCue · 연습 창");
     }
 }

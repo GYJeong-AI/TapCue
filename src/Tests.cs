@@ -2,6 +2,9 @@ using System.Windows;
 using System.Windows.Interop;
 namespace TapCue;
 static class Tests {
+    [DllImport("user32")]static extern bool GetWindowRect(nint h,out Bounds r);
+    [DllImport("user32")]static extern bool SetWindowPos(nint h,nint after,int x,int y,int width,int height,uint flags);
+    [StructLayout(LayoutKind.Sequential)]struct Bounds{public int X,Y,Right,Bottom;}
     static string LogPath(string name){Directory.CreateDirectory("QA");return Path.Combine("QA",name+".txt");}
     static void Must(bool v,string s){if(!v)throw new Exception("FAIL "+s);}
     public static int WindowCheck(Application app){
@@ -13,6 +16,7 @@ static class Tests {
                 await Task.Delay(450);
                 var handle=new WindowInteropHelper(win).Handle;
                 var target=Native.Get(handle,true)!;
+                win.Activate();
                 var focusBy=Environment.TickCount64+60000;
                 while(Native.GetForegroundWindow()!=handle){
                     if(Environment.TickCount64>focusBy)throw new TimeoutException("Focus the practice window before capture");
@@ -20,6 +24,20 @@ static class Tests {
                 }
                 await Task.Delay(350);
                 var g=Native.Measure(target,new Profile());
+                // Use physical pixels so non-client margins and display scaling do not alter the ratio.
+                if(GetWindowRect(handle,out var bounds)){
+
+                    var scale=System.Windows.Media.VisualTreeHelper.GetDpi(win);
+                    int width=Math.Min(2048,(int)((SystemParameters.WorkArea.Width-120)*scale.DpiScaleX)/32*32);
+                    win.MinHeight=120;
+                    if(width>=960){
+                        Must(SetWindowPos(handle,0,0,0,width+bounds.Right-bounds.X-g.Client.Width,width/32*9+bounds.Bottom-bounds.Y-g.Client.Height,0x16),"resize");
+                        await Task.Delay(500);
+                        g=Native.Measure(target,new Profile());
+                        Must(g.Client.Width*9==g.Client.Height*32,"32:9 client geometry");
+                        L($"PASS real 32:9 window {g.Client.Width}x{g.Client.Height}");
+                    }
+                }
                 L(target.Title+" "+g.ToString());
                 var sample=Demo.Example(g.Client.Width,g.Client.Height);
                 using var timeout=new CancellationTokenSource(30000);
@@ -51,6 +69,16 @@ static class Tests {
                 await Task.Delay(200);
                 L("Delivered to own demo "+win.Hits+" / sent "+hist.Total);
                 Must(win.Hits==2&&hist.Total==2&&captured,"demo");
+                var monitor=target with {Display=g.Monitor};
+                var fullProfile=sample.Clone();
+                var monitorHistory=new History();
+                using(var limit=new CancellationTokenSource(12000)){
+                    try{await Task.Run(()=>new Runner(monitor,fullProfile,RunKind.Live,monitorHistory,L,limit.Token).Run());}
+                    catch(InvalidOperationException ex){L(ex.Message);}
+                }
+                L($"Monitor delivered {win.Hits-2} / sent {monitorHistory.Total}");
+                Must(win.Hits==4&&monitorHistory.Total==2,"monitor clicks");
+                win.Hits=2;win.Paint();
                 var cfg=sample.Clone();
                 cfg.Scenes.RemoveAt(1);var a=cfg.Scenes[0];a.Next.Clear();a.Count=3;cfg.MaxTotal=3;
                 cfg.Countdown=0;cfg.Scan=150;cfg.Stable=2;

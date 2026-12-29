@@ -17,7 +17,7 @@ sealed class Capture(Target target,Profile profile):IDisposable {
         token.ThrowIfCancellationRequested();
         var g=Native.Measure(target,profile);
         if(last!=g){Reset();last=g;}
-        if(profile.Capture==2){
+        if(profile.Capture==2&&!target.FullScreen){
             var r=g.Source;
             using var b=new System.Drawing.Bitmap(r.Width,r.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             long when=Environment.TickCount64;
@@ -28,12 +28,13 @@ sealed class Capture(Target target,Profile profile):IDisposable {
                 return new(mapped.Clone(),g,when);
             }finally{b.UnlockBits(data);}
         }
+        bool monitor=target.FullScreen||profile.Capture==1;
         for(int i=0;i<2;i++){
             if(capture==null){
                 capture=new Wgc();
-                capture.Start(profile.Capture==1?g.Monitor:target.Hwnd,profile.Capture==1);
+                capture.Start(monitor?g.Monitor:target.Hwnd,monitor);
             }
-            var f=capture.Next(g,profile.Capture==1,profile.Age,token);
+            var f=capture.Next(g,monitor,profile.Age,token);
             if(f!=null)return f;
             Reset();
         }
